@@ -1,7 +1,9 @@
-# Publishes a release to npm by hand: Actions > npm publish > Run workflow, then type the version.
+# Stages a release on npm by hand: Actions > npm publish > Run workflow, then type the version.
 # Run it only after the GitHub release for that version is published and verified.
 # npm trusts this workflow by name (trusted publishing), so there's no npm token anywhere,
 # and npm adds a provenance statement that links the package to this run.
+# Nothing goes live from here: a maintainer approves the staged version on npmjs.com
+# (Staged Packages tab) or with `npm stage approve`, with 2FA.
 name: npm publish
 on:
   workflow_dispatch:
@@ -36,17 +38,17 @@ jobs:
           bun-version-file: .bun-version
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: "24"            # trusted publishing needs npm 11.5.1+ and Node 22.14+
+          node-version: "24"            # staged publishing needs npm 11.15.0+ and Node 22.14+
           registry-url: https://registry.npmjs.org
           package-manager-cache: false  # never use a cache in a release build
-      - name: npm is new enough for trusted publishing
+      - name: npm is new enough for staged publishing
         run: |
           v=$(npm --version); echo "npm $v"
-          [ "$(printf '%s\n' 11.5.1 "$v" | sort -V | head -1)" = 11.5.1 ] || { echo "npm $v is older than 11.5.1"; exit 1; }
+          [ "$(printf '%s\n' 11.15.0 "$v" | sort -V | head -1)" = 11.15.0 ] || { echo "npm $v is older than 11.15.0"; exit 1; }
       - run: bun install --frozen-lockfile
       - name: Version matches package.json
         env:
           VERSION: ${{ inputs.version }}
         run: test "$(jq -r .version package.json)" = "$VERSION" || { echo "package.json says $(jq -r .version package.json), not $VERSION"; exit 1; }
-      # prepublishOnly runs the typecheck, the tests and the npm build first.
-      - run: npm publish --access public
+      - run: bun run typecheck && bun test && bun run build:npm
+      - run: npm stage publish
