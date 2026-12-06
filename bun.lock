@@ -4,14 +4,12 @@
   "workspaces": {
     "": {
       "name": "keyparity",
-      "dependencies": {
+      "devDependencies": {
+        "@types/bun": "^1.4.4",
+        "@types/picomatch": "^4.0.3",
         "commander": "^15.1.0",
         "picocolors": "^1.1.1",
         "picomatch": "^4.0.7",
-      },
-      "devDependencies": {
-        "@types/bun": "latest",
-        "@types/picomatch": "^4.0.3",
         "typescript": "^7.0.2",
       },
     },
