@@ -39,6 +39,10 @@ jobs:
           node-version: "24"            # trusted publishing needs npm 11.5.1+ and Node 22.14+
           registry-url: https://registry.npmjs.org
           package-manager-cache: false  # never use a cache in a release build
+      - name: npm is new enough for trusted publishing
+        run: |
+          v=$(npm --version); echo "npm $v"
+          [ "$(printf '%s\n' 11.5.1 "$v" | sort -V | head -1)" = 11.5.1 ] || { echo "npm $v is older than 11.5.1"; exit 1; }
       - run: bun install --frozen-lockfile
       - name: Version matches package.json
         env:
