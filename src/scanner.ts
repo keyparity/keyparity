@@ -28,10 +28,14 @@ const PY = [
 const GO = [new RegExp(`\\bos\\.(?:Getenv|LookupEnv)\\(\\s*"${NAME}"`, "g")];
 const RUST = [new RegExp(`\\benv::var(?:_os)?\\(\\s*"${NAME}"`, "g")];
 const RUBY = [new RegExp(`\\bENV${KEY}`, "g"), new RegExp(`\\bENV\\.fetch${ARG}`, "g")];
+const PHP = ["'", '"'].flatMap((quote) => [
+  new RegExp(`\\bgetenv\\s*\\(\\s*${quote}${NAME}${quote}\\s*(?=[,)])`, "g"),
+  new RegExp(`\\$_ENV\\s*\\[\\s*${quote}${NAME}${quote}\\s*\\]`, "g"),
+]);
 
 const PATTERNS: Record<string, RegExp[]> = {
   js: JS, mjs: JS, cjs: JS, jsx: JS, ts: JS, tsx: JS,
-  py: PY, go: GO, rs: RUST, rb: RUBY,
+  py: PY, go: GO, rs: RUST, rb: RUBY, php: PHP,
 };
 
 const SKIP = ["node_modules", "dist", ".git"];

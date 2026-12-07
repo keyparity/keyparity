@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdtemp, mkdir, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { findRefs, scanDir } from "./scanner.ts";
@@ -78,6 +78,30 @@ test("finds Ruby ENV[] and ENV.fetch, skipping names built at run time", () => {
     { name: "SECRET_KEY_BASE", file: "config.rb", line: 2 },
     { name: "LOG_LEVEL", file: "config.rb", line: 3 },
   ]);
+});
+
+test("finds literal PHP environment references with file and line", () => {
+  const src = `<?php\ngetenv("API_KEY");\ngetenv('DB_URL');\n$_ENV["CACHE_KEY"];\n$_ENV['PORT'];\n$_SERVER['HTTP_HOST'];\ngetenv($name);\n$_ENV[$key];\ngetenv('PREFIX' . $suffix);`;
+  expect(findRefs(src, "config.php")).toEqual([
+    { name: "API_KEY", file: "config.php", line: 2 },
+    { name: "DB_URL", file: "config.php", line: 3 },
+    { name: "CACHE_KEY", file: "config.php", line: 4 },
+    { name: "PORT", file: "config.php", line: 5 },
+  ]);
+});
+
+test("scanDir discovers PHP files and groups references", async () => {
+  const root = await mkdtemp(join(tmpdir(), "keyparity-php-"));
+  try {
+    await writeFile(join(root, "config.php"), `<?php\ngetenv('API_KEY');\n$_ENV['API_KEY'];`);
+    const found = await scanDir(root);
+    expect(found.get("API_KEY")).toEqual([
+      { name: "API_KEY", file: "config.php", line: 2 },
+      { name: "API_KEY", file: "config.php", line: 3 },
+    ]);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });
 
 test("scanDir skips test files and fixtures by default, and scans them when asked", async () => {
