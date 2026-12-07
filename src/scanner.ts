@@ -9,13 +9,29 @@ export type Ref = { name: string; file: string; line: number };
 const NAME = "([A-Z_][A-Z0-9_]*)";
 const KEY = `\\[\\s*["'\`]${NAME}["'\`]\\s*\\]`;
 
-const JS = [
-  new RegExp(`\\bprocess\\.env\\.${NAME}\\b`, "g"),
-  new RegExp(`\\bprocess\\.env${KEY}`, "g"),
-  new RegExp(`\\bBun\\.env\\.${NAME}\\b`, "g"),
-  new RegExp(`\\bBun\\.env${KEY}`, "g"),
-  new RegExp(`\\bimport\\.meta\\.env\\.${NAME}\\b`, "g"),
-];
+const ENV = "(?:process\\.env|Bun\\.env|import\\.meta\\.env)";
+// Both env.NAME and env?.NAME, and env["NAME"] and env?.["NAME"].
+const JS = [new RegExp(`\\b${ENV}\\??\\.${NAME}\\b`, "g"), new RegExp(`\\b${ENV}(?:\\?\\.)?${KEY}`, "g")];
+
+// `const { PORT, HOST: host = "x", ...rest } = process.env`. The braces hold no other braces,
+// and the env object must end there, so `= process.env.nested` doesn't count.
+// shortcut: a default value with a comma or a brace in it is misread, fine until someone hits it.
+const DESTRUCTURE = new RegExp(`\\{([^{}]*)\\}\\s*=\\s*${ENV}(?![\\w$.?\\[])`, "g");
+const DESTRUCTURED_KEY = new RegExp(`^\\s*["']?${NAME}["']?\\s*(?:[:=]|$)`);
+
+/** Names destructured from the env object, each at its own position in the source. */
+function destructured(source: string): { name: string; index: number }[] {
+  const hits: { name: string; index: number }[] = [];
+  for (const m of source.matchAll(DESTRUCTURE)) {
+    const bodyStart = m.index + 1;
+    for (const part of m[1]!.matchAll(/[^,]+/g)) {
+      const key = part[0].match(DESTRUCTURED_KEY);
+      // The name's own offset, so a name on line 3 of the braces is reported on line 3.
+      if (key) hits.push({ name: key[1]!, index: bodyStart + part.index + part[0].indexOf(key[1]!) });
+    }
+  }
+  return hits;
+}
 
 // A quoted literal name. A name built at run time (an f-string, concatenation) never matches.
 const ARG = `\\(\\s*["']${NAME}["']`;
@@ -64,6 +80,7 @@ export function findRefs(source: string, file: string): Ref[] {
   for (const pattern of patterns) {
     for (const m of source.matchAll(pattern)) hits.push({ name: m[1]!, index: m.index });
   }
+  if (patterns === JS) hits.push(...destructured(source));
   return withLines(hits.sort((a, b) => a.index - b.index), source, file);
 }
 
