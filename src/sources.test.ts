@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdtemp, mkdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { findWorkflowSecrets, parseTemplate, readTemplate, scanWorkflows } from "./sources.ts";
+import { findWorkflowSecrets, findWorkflowVars, parseTemplate, readTemplate, scanWorkflows } from "./sources.ts";
 
 test("finds secrets referenced in a workflow, with lines", () => {
   const yml = [
@@ -46,4 +46,13 @@ test("readTemplate prefers .env.example, falls back to .env.template, and is nul
   expect(await readTemplate(root)).toEqual({ file: ".env.template", names: ["FROM_TEMPLATE"] });
   await writeFile(join(root, ".env.example"), "FROM_EXAMPLE=");
   expect(await readTemplate(root)).toEqual({ file: ".env.example", names: ["FROM_EXAMPLE"] });
+});
+
+test("finds variables referenced in a workflow, with lines", async () => {
+  const yml = "env:\n  REGION: ${{ vars.DEPLOY_REGION }}\n  TOKEN: ${{ secrets.DEPLOY_TOKEN }}";
+  expect(findWorkflowVars(yml, "ci.yml")).toEqual([{ name: "DEPLOY_REGION", file: "ci.yml", line: 2 }]);
+  const root = await mkdtemp(join(tmpdir(), "keyparity-vars-"));
+  await mkdir(join(root, ".github/workflows"), { recursive: true });
+  await writeFile(join(root, ".github/workflows/ci.yml"), yml);
+  expect([...(await scanWorkflows(root, findWorkflowVars)).keys()]).toEqual(["DEPLOY_REGION"]);
 });

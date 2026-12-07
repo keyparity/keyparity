@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { listOrgSecrets, listSecrets, type Run } from "./github.ts";
+import { listOrgSecrets, listOrgVariables, listSecrets, listVariables, type Run } from "./github.ts";
 
 const ok = (stdout: string): Run => async () => ({ code: 0, stdout, stderr: "" });
 const fail = (stderr: string): Run => async () => ({ code: 1, stdout: "", stderr });
@@ -77,4 +77,19 @@ test("a --path that isn't there isn't blamed on a missing gh", async () => {
     throw Object.assign(new Error("spawn gh ENOENT"), { code: "ENOENT" });
   };
   await expect(listSecrets({ cwd: "/no/such/folder" }, missing)).rejects.toThrow(/\/no\/such\/folder isn't a folder/);
+});
+
+test("lists variable names only, for the repo or an environment", async () => {
+  let args: string[] = [];
+  const names = await listVariables({ repo: "acme/app", env: "production" }, async (a) => ((args = a), { code: 0, stdout: '[{"name":"REGION"}]', stderr: "" }));
+  expect(names).toEqual(["REGION"]);
+  expect(args).toEqual(["variable", "list", "--json", "name", "--env", "production", "--repo", "acme/app"]);
+  expect(args.join(" ")).not.toContain("value");
+});
+
+test("lists the org variables a repo can use", async () => {
+  let args: string[] = [];
+  expect(await listOrgVariables({}, async (a) => ((args = a), { code: 0, stdout: "REGION\n", stderr: "" }))).toEqual(["REGION"]);
+  expect(args).toEqual(["api", "--paginate", "repos/{owner}/{repo}/actions/organization-variables", "--jq", ".variables[].name"]);
+  await expect(listVariables({ repo: "acme/app" }, fail("HTTP 403"))).rejects.toThrow(/variables of acme\/app/);
 });

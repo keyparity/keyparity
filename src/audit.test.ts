@@ -1,14 +1,18 @@
 import { expect, test } from "bun:test";
+import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runAudit } from "./audit.ts";
 import { render } from "./reporter.ts";
 
 const app = join(import.meta.dir, "../test/fixtures/app");
+// Every GitHub lookup, answered locally, so no test reaches the network.
+const offline = { listSecrets: async () => [], listOrgSecrets: async () => [], listVariables: async () => [], listOrgVariables: async () => [] };
 const cli = (...args: string[]) =>
   Bun.spawn(["bun", join(import.meta.dir, "cli.ts"), ...args], { stdout: "pipe", stderr: "pipe", env: { ...process.env, NO_COLOR: "1" } });
 
 test("runAudit combines code, workflows, the template and secrets", async () => {
-  const result = await runAudit({ path: app }, { listSecrets: async () => ["DB_URL", "STALE"] });
+  const result = await runAudit({ path: app }, { ...offline, listSecrets: async () => ["DB_URL", "STALE"] });
   const status = Object.fromEntries(result.entries.map((e) => [e.name, e.status]));
   expect(status).toEqual({
     API_KEY: "ci-missing", // in code, missing from the template and the secrets
@@ -22,7 +26,7 @@ test("runAudit combines code, workflows, the template and secrets", async () => 
 });
 
 test("render groups by status, worst first, with a reference and counts", async () => {
-  const result = await runAudit({ path: app }, { listSecrets: async () => ["DB_URL"] });
+  const result = await runAudit({ path: app }, { ...offline, listSecrets: async () => ["DB_URL"] });
   const out = render(result, false);
   expect(out.indexOf("CI missing")).toBeLessThan(out.indexOf("Synced"));
   expect(out).toContain("API_KEY");
@@ -32,7 +36,7 @@ test("render groups by status, worst first, with a reference and counts", async 
 });
 
 test("render never prints a secret value, only names", async () => {
-  const result = await runAudit({ path: app }, { listSecrets: async () => ["DB_URL"] });
+  const result = await runAudit({ path: app }, { ...offline, listSecrets: async () => ["DB_URL"] });
   expect(render(result, false)).not.toContain("=");
 });
 
@@ -59,15 +63,15 @@ test("CLI: output has no color codes when NO_COLOR is set", async () => {
 });
 
 test("without the GitHub check, the synced heading doesn't claim more than it checked", async () => {
-  const result = await runAudit({ path: app, skipSecrets: true }, { listSecrets: async () => [] });
+  const result = await runAudit({ path: app, skipSecrets: true }, { ...offline, listSecrets: async () => [] });
   expect(render(result, false)).toContain("Synced, as far as checked");
 });
 
 test("runAudit asks for the secrets of the repo at --path", async () => {
   let asked: { repo?: string; cwd?: string } = {};
-  await runAudit({ path: app }, { listSecrets: async (o) => ((asked = o), []) });
+  await runAudit({ path: app }, { ...offline, listSecrets: async (o) => ((asked = o), []) });
   expect(asked).toEqual({ repo: undefined, cwd: app });
-  await runAudit({ path: app, repo: "acme/app" }, { listSecrets: async (o) => ((asked = o), []) });
+  await runAudit({ path: app, repo: "acme/app" }, { ...offline, listSecrets: async (o) => ((asked = o), []) });
   expect(asked).toEqual({ repo: "acme/app", cwd: app });
 });
 
@@ -76,6 +80,7 @@ test("org and environment secrets count as present, and the report says where", 
   const result = await runAudit(
     { path: app, org: true, env: ["production"] },
     {
+      ...offline,
       listSecrets: async (o) => (asked.push(o.env), o.env ? ["DEPLOY_TOKEN"] : ["DB_URL"]),
       listOrgSecrets: async () => ["API_KEY", "SHARED_ELSEWHERE"],
     },
@@ -83,9 +88,9 @@ test("org and environment secrets count as present, and the report says where", 
   expect(asked).toEqual([undefined, "production"]);
   const byName = Object.fromEntries(result.entries.map((e) => [e.name, e]));
   expect(byName.API_KEY?.missingFrom).toEqual(["template"]);
-  expect(byName.API_KEY?.secretIn).toEqual(["org"]);
+  expect(byName.API_KEY?.foundIn).toEqual(["org"]);
   expect(byName.DEPLOY_TOKEN?.status).toBe("synced");
-  expect(byName.DEPLOY_TOKEN?.secretIn).toEqual(["environment production"]);
+  expect(byName.DEPLOY_TOKEN?.foundIn).toEqual(["environment production"]);
   // An org secret this repo never reads serves other repos, so it isn't "unused" here.
   expect(byName.SHARED_ELSEWHERE).toBeUndefined();
   const out = render(result, false);
@@ -95,6 +100,46 @@ test("org and environment secrets count as present, and the report says where", 
 });
 
 test("with only repo secrets checked, the report doesn't say where", async () => {
-  const result = await runAudit({ path: app }, { listSecrets: async () => ["DB_URL"] });
+  const result = await runAudit({ path: app }, { ...offline, listSecrets: async () => ["DB_URL"] });
   expect(render(result, false)).not.toContain("secret in");
+});
+
+async function varsApp(): Promise<string> {
+  const root = await mkdtemp(join(tmpdir(), "keyparity-vars-"));
+  await mkdir(join(root, ".github/workflows"), { recursive: true });
+  await writeFile(join(root, ".github/workflows/ci.yml"), "env:\n  A: ${{ vars.REGION }}\n  B: ${{ vars.MISSING_VAR }}\n  C: ${{ vars.ORG_VAR }}");
+  return root;
+}
+
+test("workflow variables are checked against the repo's variables", async () => {
+  const root = await varsApp();
+  const result = await runAudit({ path: root }, { ...offline, listSecrets: async () => [], listVariables: async () => ["REGION", "STALE_VAR"] });
+  const byName = Object.fromEntries(result.entries.map((e) => [e.name, e]));
+  expect(byName.MISSING_VAR?.status).toBe("ci-missing");
+  expect(byName.MISSING_VAR?.missingFrom).toEqual(["variables"]);
+  expect(byName.MISSING_VAR?.variable).toBe(true);
+  expect(byName.REGION?.status).toBe("synced");
+  expect(byName.STALE_VAR?.status).toBe("unused");
+  expect(render(result, false)).toContain("missing from GitHub variables");
+});
+
+test("--org and --env count variables too, and --skip-secrets skips them", async () => {
+  const root = await varsApp();
+  const result = await runAudit(
+    { path: root, org: true, env: ["production"] },
+    {
+      ...offline,
+      listSecrets: async () => [],
+      listOrgSecrets: async () => [],
+      listVariables: async (o) => (o.env ? ["MISSING_VAR"] : ["REGION"]),
+      listOrgVariables: async () => ["ORG_VAR", "SHARED_ELSEWHERE"],
+    },
+  );
+  const byName = Object.fromEntries(result.entries.map((e) => [e.name, e]));
+  expect(result.entries.filter((e) => e.status !== "synced")).toEqual([]);
+  expect(byName.ORG_VAR?.foundIn).toEqual(["org"]);
+  expect(render(result, false)).toContain("variable in environment production");
+  let called = false;
+  await runAudit({ path: root, skipSecrets: true }, { ...offline, listVariables: async () => ((called = true), []) });
+  expect(called).toBe(false);
 });

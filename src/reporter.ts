@@ -18,7 +18,7 @@ const safe = (s: string) => s.replace(/[\x00-\x1f\x7f-\x9f]/g, "?");
 export function render(result: AuditResult, color: boolean): string {
   const c = createColors(color);
   const template = result.template ?? ".env.example";
-  const where = { template, secrets: "GitHub secrets" } as const;
+  const where = { template, secrets: "GitHub secrets", variables: "GitHub variables" } as const;
   const lines: string[] = [];
   for (const g of GROUPS) {
     const entries = result.entries.filter((e) => e.status === g.status);
@@ -31,7 +31,7 @@ export function render(result: AuditResult, color: boolean): string {
       const first = e.refs[0];
       const at = first ? `${safe(first.file)}:${first.line}${e.refs.length > 1 ? ` +${e.refs.length - 1}` : ""}` : "not referenced";
       const why = e.missingFrom.length ? `  missing from ${e.missingFrom.map((m) => where[m]).join(" and ")}` : "";
-      const found = e.secretIn ? c.dim(`  secret in ${e.secretIn.join(" and ")}`) : "";
+      const found = e.foundIn ? c.dim(`  ${e.variable ? "variable" : "secret"} in ${e.foundIn.join(" and ")}`) : "";
       lines.push(`  ${e.name.padEnd(width)}  ${c.dim(at)}${why}${found}`);
     }
     lines.push("");

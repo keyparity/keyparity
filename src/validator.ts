@@ -1,8 +1,16 @@
 import type { Ref } from "./scanner.ts";
 
 export type Status = "synced" | "local-missing" | "ci-missing" | "unused";
-// secretIn says where a secret was found, when more than one place was checked.
-export type Entry = { name: string; status: Status; missingFrom: ("template" | "secrets")[]; refs: Ref[]; secretIn?: string[] };
+// foundIn says where a secret or variable was found, when more than one place was checked.
+// variable marks a workflow's ${{ vars.NAME }}, which lives apart from secrets of the same name.
+export type Entry = {
+  name: string;
+  status: Status;
+  missingFrom: ("template" | "secrets" | "variables")[];
+  refs: Ref[];
+  foundIn?: string[];
+  variable?: true;
+};
 
 /**
  * Sort every name into one status. A name can be missing from both the template and the
