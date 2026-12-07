@@ -31,3 +31,21 @@ test("says to install gh when it isn't there", async () => {
   };
   await expect(listSecrets({}, missing)).rejects.toThrow(/cli\.github\.com/);
 });
+
+test("runs gh in the --path folder when no repo is given", async () => {
+  let cwd: string | undefined = "unset";
+  await listSecrets({ cwd: "../cli-tool" }, async (_a, c) => ((cwd = c), { code: 0, stdout: "[]", stderr: "" }));
+  expect(cwd).toBe("../cli-tool");
+});
+
+test("lets --repo pick the repo, wherever gh runs", async () => {
+  let cwd: string | undefined = "unset";
+  let args: string[] = [];
+  await listSecrets({ repo: "acme/app", cwd: "../cli-tool" }, async (a, c) => ((args = a), (cwd = c), { code: 0, stdout: "[]", stderr: "" }));
+  expect(cwd).toBeUndefined();
+  expect(args).toContain("acme/app");
+});
+
+test("names the folder when its repo's secrets can't be read", async () => {
+  await expect(listSecrets({ cwd: "../cli-tool" }, fail("not a git repository"))).rejects.toThrow(/\.\.\/cli-tool/);
+});

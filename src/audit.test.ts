@@ -62,3 +62,11 @@ test("without the GitHub check, the synced heading doesn't claim more than it ch
   const result = await runAudit({ path: app, skipSecrets: true }, { listSecrets: async () => [] });
   expect(render(result, false)).toContain("Synced, as far as checked");
 });
+
+test("runAudit asks for the secrets of the repo at --path", async () => {
+  let asked: { repo?: string; cwd?: string } = {};
+  await runAudit({ path: app }, { listSecrets: async (o) => ((asked = o), []) });
+  expect(asked).toEqual({ repo: undefined, cwd: app });
+  await runAudit({ path: app, repo: "acme/app" }, { listSecrets: async (o) => ((asked = o), []) });
+  expect(asked).toEqual({ repo: "acme/app", cwd: app });
+});

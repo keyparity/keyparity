@@ -25,7 +25,7 @@ program
   .command("audit")
   .description("Check env vars in code against .env.example and GitHub secrets")
   .option("--path <dir>", "folder to audit", ".")
-  .option("--repo <owner/repo>", "repo whose secrets to check (default: the current one)")
+  .option("--repo <owner/repo>", "repo whose secrets to check (default: the one at --path)")
   .option("--skip-secrets", "don't check GitHub secrets")
   .option("--ignore <glob...>", "skip files matching these globs")
   .option("--include-tests", "also scan test files and fixtures (skipped by default)")
