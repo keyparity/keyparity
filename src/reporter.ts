@@ -40,5 +40,6 @@ export function render(result: AuditResult, color: boolean): string {
   lines.push(`${count("synced")} synced, ${count("ci-missing")} CI missing, ${count("local-missing")} local missing, ${count("unused")} unused`);
   if (!result.template) lines.push(c.dim("No .env.example or .env.template found, so the local check was skipped."));
   if (!result.secretsChecked) lines.push(c.dim("GitHub secrets weren't checked."));
+  if (result.variablesUnchecked) lines.push(c.dim(`GitHub variables weren't checked: ${safe(result.variablesUnchecked)}`));
   return lines.join("\n");
 }

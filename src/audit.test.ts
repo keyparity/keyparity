@@ -143,3 +143,15 @@ test("--org and --env count variables too, and --skip-secrets skips them", async
   await runAudit({ path: root, skipSecrets: true }, { ...offline, listVariables: async () => ((called = true), []) });
   expect(called).toBe(false);
 });
+
+test("variables that can't be read are reported as unchecked, and secrets still run", async () => {
+  const root = await varsApp();
+  const result = await runAudit(
+    { path: root },
+    { ...offline, listSecrets: async () => ["A"], listVariables: async () => Promise.reject(new Error("Couldn't list the variables of acme/app. gh said: HTTP 403")) },
+  );
+  expect(result.secretsChecked).toBe(true);
+  expect(result.variablesUnchecked).toContain("HTTP 403");
+  expect(result.entries.some((e) => e.variable)).toBe(false);
+  expect(render(result, false)).toContain("GitHub variables weren't checked: Couldn't list the variables of acme/app. gh said: HTTP 403");
+});

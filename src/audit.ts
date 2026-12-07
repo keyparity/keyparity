@@ -8,7 +8,8 @@ import { type Ref, scanDir, TEST_GLOBS } from "./scanner.ts";
 import { findWorkflowVars, readTemplate, scanWorkflows } from "./sources.ts";
 import { compare, type Entry } from "./validator.ts";
 
-export type AuditResult = { entries: Entry[]; template: string | null; secretsChecked: boolean };
+// variablesUnchecked holds why GitHub variables couldn't be read, when they couldn't.
+export type AuditResult = { entries: Entry[]; template: string | null; secretsChecked: boolean; variablesUnchecked?: string };
 
 type Where = { repo?: string; cwd?: string };
 type List = (o: Where & { env?: string }) => Promise<string[]>;
@@ -58,12 +59,23 @@ export async function runAudit(
   }
   const secretEntries = check({ code, workflows, template: template?.names ?? null, sources: await gather(listSecrets, listOrgSecrets, opts) });
   // Variables reach a job only through ${{ vars.NAME }}, so code and the template don't come into it.
-  const varEntries = check({ code: new Map(), workflows: workflowVars, template: null, sources: await gather(listVariables, listOrgVariables, opts) }).map(
-    (e): Entry => ({ ...e, missingFrom: e.missingFrom.map(() => "variables" as const), variable: true }),
-  );
+  // A token can be allowed secrets but not variables, so a failure here leaves the secrets check standing.
+  let varSources: [string, string[]][] | null = null;
+  let variablesUnchecked: string | undefined;
+  try {
+    varSources = await gather(listVariables, listOrgVariables, opts);
+  } catch (err) {
+    variablesUnchecked = (err as Error).message;
+  }
+  const varEntries = varSources
+    ? check({ code: new Map(), workflows: workflowVars, template: null, sources: varSources }).map(
+        (e): Entry => ({ ...e, missingFrom: e.missingFrom.map(() => "variables" as const), variable: true }),
+      )
+    : [];
   return {
     entries: [...secretEntries, ...varEntries].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)),
     template: template?.file ?? null,
     secretsChecked: true,
+    ...(variablesUnchecked ? { variablesUnchecked } : {}),
   };
 }
