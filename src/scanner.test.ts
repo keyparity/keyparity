@@ -138,3 +138,30 @@ test("a file with 40,000 references scans in well under a second", () => {
   expect(refs).toHaveLength(40_000);
   expect(refs[39_999]!.line).toBe(40_000);
 });
+
+test("finds names destructured from process.env, Bun.env and import.meta.env", () => {
+  const src = [
+    "const { PORT, HOST } = process.env;", // 1
+    "const {", // 2
+    "  DB_URL,", // 3
+    '  LOG_LEVEL: level = "info",', // 4
+    "  ...rest", // 5
+    "} = Bun.env;", // 6
+    'const { API_BASE = "/", "QUOTED_NAME": q } = import.meta.env;', // 7
+    "const { NOT_ENV } = config;", // 8
+    "const { ALSO_NOT } = process.env.nested;", // 9
+  ].join("\n");
+  expect(findRefs(src, "a.ts").map((r) => `${r.name}:${r.line}`)).toEqual([
+    "PORT:1",
+    "HOST:1",
+    "DB_URL:3",
+    "LOG_LEVEL:4",
+    "API_BASE:7",
+    "QUOTED_NAME:7",
+  ]);
+});
+
+test("finds process.env?.NAME and process.env?.[\"NAME\"]", () => {
+  const src = 'a(process.env?.LOG_LEVEL);\nb(process.env?.["SENTRY_DSN"]);\nc(Bun.env?.TZ_NAME);';
+  expect(findRefs(src, "a.js").map((r) => `${r.name}:${r.line}`)).toEqual(["LOG_LEVEL:1", "SENTRY_DSN:2", "TZ_NAME:3"]);
+});
