@@ -27,14 +27,16 @@ program
   .option("--path <dir>", "folder to audit", ".")
   .option("--repo <owner/repo>", "repo whose secrets to check (default: the one at --path)")
   .option("--skip-secrets", "don't check GitHub secrets")
+  .option("--org", "also count the org secrets this repo can use")
+  .option("--env <name...>", "also count these deployment environments' secrets")
   .option("--ignore <glob...>", "skip files matching these globs")
   .option("--include-tests", "also scan test files and fixtures (skipped by default)")
   .option("--strict", "exit 1 if anything is missing, to fail CI")
   .option("--json", "print JSON instead of a report")
-  .action(async (opts: { path: string; repo?: string; skipSecrets?: boolean; ignore?: string[]; includeTests?: boolean; strict?: boolean; json?: boolean }) => {
+  .action(async (opts: { path: string; repo?: string; skipSecrets?: boolean; org?: boolean; env?: string[]; ignore?: string[]; includeTests?: boolean; strict?: boolean; json?: boolean }) => {
     try {
       await validateDirectory(opts.path);
-      const result = await runAudit({ path: opts.path, repo: opts.repo, skipSecrets: opts.skipSecrets, ignore: opts.ignore, includeTests: opts.includeTests });
+      const result = await runAudit({ path: opts.path, repo: opts.repo, skipSecrets: opts.skipSecrets, org: opts.org, env: opts.env, ignore: opts.ignore, includeTests: opts.includeTests });
       console.log(opts.json ? JSON.stringify(result, null, 2) : render(result, isColorSupported));
       if (opts.strict && result.entries.some((e) => e.status === "ci-missing" || e.status === "local-missing")) {
         process.exitCode = 1;

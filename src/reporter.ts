@@ -31,7 +31,8 @@ export function render(result: AuditResult, color: boolean): string {
       const first = e.refs[0];
       const at = first ? `${safe(first.file)}:${first.line}${e.refs.length > 1 ? ` +${e.refs.length - 1}` : ""}` : "not referenced";
       const why = e.missingFrom.length ? `  missing from ${e.missingFrom.map((m) => where[m]).join(" and ")}` : "";
-      lines.push(`  ${e.name.padEnd(width)}  ${c.dim(at)}${why}`);
+      const found = e.secretIn ? c.dim(`  secret in ${e.secretIn.join(" and ")}`) : "";
+      lines.push(`  ${e.name.padEnd(width)}  ${c.dim(at)}${why}${found}`);
     }
     lines.push("");
   }
