@@ -1,7 +1,8 @@
 import type { Ref } from "./scanner.ts";
 
 export type Status = "synced" | "local-missing" | "ci-missing" | "unused";
-export type Entry = { name: string; status: Status; missingFrom: ("template" | "secrets")[]; refs: Ref[] };
+// secretIn says where a secret was found, when more than one place was checked.
+export type Entry = { name: string; status: Status; missingFrom: ("template" | "secrets")[]; refs: Ref[]; secretIn?: string[] };
 
 /**
  * Sort every name into one status. A name can be missing from both the template and the

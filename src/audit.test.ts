@@ -70,3 +70,31 @@ test("runAudit asks for the secrets of the repo at --path", async () => {
   await runAudit({ path: app, repo: "acme/app" }, { listSecrets: async (o) => ((asked = o), []) });
   expect(asked).toEqual({ repo: "acme/app", cwd: app });
 });
+
+test("org and environment secrets count as present, and the report says where", async () => {
+  const asked: (string | undefined)[] = [];
+  const result = await runAudit(
+    { path: app, org: true, env: ["production"] },
+    {
+      listSecrets: async (o) => (asked.push(o.env), o.env ? ["DEPLOY_TOKEN"] : ["DB_URL"]),
+      listOrgSecrets: async () => ["API_KEY", "SHARED_ELSEWHERE"],
+    },
+  );
+  expect(asked).toEqual([undefined, "production"]);
+  const byName = Object.fromEntries(result.entries.map((e) => [e.name, e]));
+  expect(byName.API_KEY?.missingFrom).toEqual(["template"]);
+  expect(byName.API_KEY?.secretIn).toEqual(["org"]);
+  expect(byName.DEPLOY_TOKEN?.status).toBe("synced");
+  expect(byName.DEPLOY_TOKEN?.secretIn).toEqual(["environment production"]);
+  // An org secret this repo never reads serves other repos, so it isn't "unused" here.
+  expect(byName.SHARED_ELSEWHERE).toBeUndefined();
+  const out = render(result, false);
+  expect(out).toContain("DEPLOY_TOKEN");
+  expect(out).toContain("secret in environment production");
+  expect(out).toContain("secret in repo");
+});
+
+test("with only repo secrets checked, the report doesn't say where", async () => {
+  const result = await runAudit({ path: app }, { listSecrets: async () => ["DB_URL"] });
+  expect(render(result, false)).not.toContain("secret in");
+});

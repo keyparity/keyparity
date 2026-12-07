@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { listSecrets, type Run } from "./github.ts";
+import { listOrgSecrets, listSecrets, type Run } from "./github.ts";
 
 const ok = (stdout: string): Run => async () => ({ code: 0, stdout, stderr: "" });
 const fail = (stderr: string): Run => async () => ({ code: 1, stdout: "", stderr });
@@ -48,4 +48,33 @@ test("lets --repo pick the repo, wherever gh runs", async () => {
 
 test("names the folder when its repo's secrets can't be read", async () => {
   await expect(listSecrets({ cwd: "../cli-tool" }, fail("not a git repository"))).rejects.toThrow(/\.\.\/cli-tool/);
+});
+
+test("lists an environment's secrets with --env", async () => {
+  let args: string[] = [];
+  await listSecrets({ repo: "acme/app", env: "production" }, async (a) => ((args = a), { code: 0, stdout: "[]", stderr: "" }));
+  expect(args).toEqual(["secret", "list", "--json", "name", "--env", "production", "--repo", "acme/app"]);
+});
+
+test("lists the org secrets a repo can use, by name only", async () => {
+  let args: string[] = [];
+  let cwd: string | undefined;
+  const names = await listOrgSecrets({ cwd: "../cli-tool" }, async (a, c) => ((args = a), (cwd = c), { code: 0, stdout: "NPM_TOKEN\nSLACK_HOOK\n", stderr: "" }));
+  expect(names).toEqual(["NPM_TOKEN", "SLACK_HOOK"]);
+  expect(args).toEqual(["api", "--paginate", "repos/{owner}/{repo}/actions/organization-secrets", "--jq", ".secrets[].name"]);
+  expect(cwd).toBe("../cli-tool");
+  await listOrgSecrets({ repo: "acme/app" }, async (a) => ((args = a), { code: 0, stdout: "", stderr: "" }));
+  expect(args[2]).toBe("repos/acme/app/actions/organization-secrets");
+});
+
+test("says which secrets it couldn't read", async () => {
+  await expect(listOrgSecrets({ repo: "acme/app" }, fail("HTTP 403"))).rejects.toThrow(/org secrets acme\/app can use/);
+  await expect(listSecrets({ repo: "acme/app", env: "production" }, fail("HTTP 404"))).rejects.toThrow(/production environment/);
+});
+
+test("a --path that isn't there isn't blamed on a missing gh", async () => {
+  const missing: Run = async () => {
+    throw Object.assign(new Error("spawn gh ENOENT"), { code: "ENOENT" });
+  };
+  await expect(listSecrets({ cwd: "/no/such/folder" }, missing)).rejects.toThrow(/\/no\/such\/folder isn't a folder/);
 });
