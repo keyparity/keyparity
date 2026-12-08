@@ -8,7 +8,9 @@ const VAR = /\$\{\{\s*vars\.([A-Za-z_][A-Za-z0-9_]*)\s*\}\}/g;
 
 /** Secrets a workflow file reads through ${{ secrets.NAME }}. */
 export function findWorkflowSecrets(source: string, file: string): Ref[] {
-  const hits = [...source.matchAll(SECRET)].filter((m) => !BUILT_IN.has(m[1]!)).map((m) => ({ name: m[1]!, index: m.index }));
+  const hits = [...source.matchAll(SECRET)]
+    .map((m) => ({ name: m[1]!.toUpperCase(), index: m.index }))
+    .filter(({ name }) => !BUILT_IN.has(name));
   return withLines(hits, source, file);
 }
 
