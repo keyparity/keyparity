@@ -4,7 +4,7 @@ import { isColorSupported } from "picocolors";
 import pkg from "../package.json" with { type: "json" };
 import { runAudit } from "./audit.ts";
 import { render } from "./reporter.ts";
-import { scanDir, TEST_GLOBS } from "./scanner.ts";
+import { scanDir, scanIgnores } from "./scanner.ts";
 import { buildTemplate } from "./template.ts";
 
 async function validateDirectory(path: string): Promise<void> {
@@ -58,8 +58,7 @@ program
     const file = `${opts.path}/.env.example`;
     try {
       await validateDirectory(opts.path);
-      const ignore = [...(opts.includeTests ? [] : TEST_GLOBS), ...(opts.ignore ?? [])];
-      const body = buildTemplate([...(await scanDir(opts.path, ignore)).keys()]);
+      const body = buildTemplate([...(await scanDir(opts.path, scanIgnores(opts))).keys()]);
       if (!opts.write) return void process.stdout.write(body);
       // "wx" creates the file only if it doesn't exist, in one step.
       await writeFile(file, body, { flag: "wx" });

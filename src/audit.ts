@@ -4,7 +4,7 @@ import {
   listSecrets as ghListSecrets,
   listVariables as ghListVariables,
 } from "./github.ts";
-import { type Ref, scanDir, TEST_GLOBS } from "./scanner.ts";
+import { type Ref, scanDir, scanIgnores } from "./scanner.ts";
 import { findWorkflowVars, readTemplate, scanWorkflows } from "./sources.ts";
 import { compare, type Entry } from "./validator.ts";
 
@@ -49,7 +49,7 @@ export async function runAudit(
 ): Promise<AuditResult> {
   const { listSecrets = ghListSecrets, listOrgSecrets = ghListOrgSecrets, listVariables = ghListVariables, listOrgVariables = ghListOrgVariables } = deps;
   const [code, workflows, workflowVars, template] = await Promise.all([
-    scanDir(opts.path, [...(opts.includeTests ? [] : TEST_GLOBS), ...(opts.ignore ?? [])]),
+    scanDir(opts.path, scanIgnores(opts)),
     scanWorkflows(opts.path),
     scanWorkflows(opts.path, findWorkflowVars),
     readTemplate(opts.path),

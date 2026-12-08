@@ -59,6 +59,11 @@ const SKIP = ["node_modules", "dist", ".git"];
 /** Test files and fixtures mention env var names as data, not as config the app reads. */
 export const TEST_GLOBS = ["**/*.test.*", "**/*.spec.*", "**/__tests__/**", "**/fixtures/**", "**/testdata/**"];
 
+/** Combine the default test exclusions with user-supplied ignore patterns. */
+export function scanIgnores({ ignore, includeTests }: { ignore?: string[]; includeTests?: boolean }): string[] {
+  return [...(includeTests ? [] : TEST_GLOBS), ...(ignore ?? [])];
+}
+
 /**
  * Line numbers for hits sorted by position, counted in one pass over the source.
  * Recounting from the top for each hit made a file with many references take minutes.
