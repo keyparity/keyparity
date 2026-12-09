@@ -22,8 +22,40 @@ test("finds Bun.env and import.meta.env", () => {
   expect(names(`Bun.env.PORT; Bun.env["HOST"]; import.meta.env.VITE_API`)).toEqual(["PORT", "HOST", "VITE_API"]);
 });
 
-test("ignores bare process.env, lowercase names and dynamic keys", () => {
+test("ignores bare process.env, npm's own npm_* variables and dynamic keys", () => {
   expect(names(`console.log(process.env); process.env.npm_config_cache; process.env[name]`)).toEqual([]);
+});
+
+test("finds lower-case and mixed-case names in JS and TS", () => {
+  expect(names(`process.env.api_key; process.env["db_url"]; Bun.env.Mixed_Case; const { port } = process.env;`)).toEqual([
+    "api_key",
+    "db_url",
+    "Mixed_Case",
+    "port",
+  ]);
+});
+
+test("doesn't take a method called on process.env for a variable", () => {
+  expect(names(`process.env.hasOwnProperty("X"); process.env.toString ()`)).toEqual([]);
+});
+
+test("every language finds a lower-case name", () => {
+  const cases: [string, string][] = [
+    ["a.ts", "process.env.api_key"],
+    ["a.py", 'os.environ["api_key"]; os.getenv("api_key")'],
+    ["a.go", 'os.Getenv("api_key")'],
+    ["a.rs", 'env::var("api_key")'],
+    ["a.rb", 'ENV["api_key"]; ENV.fetch("api_key")'],
+    ["a.php", "getenv('api_key'); $_ENV['api_key'];"],
+  ];
+  for (const [file, src] of cases) {
+    expect(new Set(names(src, file))).toEqual(new Set(["api_key"]));
+  }
+});
+
+test("skips npm_* names in every language", () => {
+  expect(names(`os.getenv("npm_package_version")`, "a.py")).toEqual([]);
+  expect(names(`const { npm_lifecycle_event } = process.env;`)).toEqual([]);
 });
 
 test("reports the line of each reference", () => {
@@ -158,6 +190,8 @@ test("finds names destructured from process.env, Bun.env and import.meta.env", (
     "LOG_LEVEL:4",
     "API_BASE:7",
     "QUOTED_NAME:7",
+    // Not destructured, but process.env.nested itself reads a variable named nested.
+    "nested:9",
   ]);
 });
 

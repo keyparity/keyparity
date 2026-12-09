@@ -1,5 +1,7 @@
 import { expect, test } from "bun:test";
 import type { Ref } from "./scanner.ts";
+import { findRefs } from "./scanner.ts";
+import { parseTemplate } from "./sources.ts";
 import { compare } from "./validator.ts";
 
 const refs = (...names: string[]) => new Map<string, Ref[]>(names.map((n) => [n, [{ name: n, file: "a.ts", line: 1 }]]));
@@ -40,4 +42,11 @@ test("a check with no source is skipped, not counted as missing", () => {
 test("results are sorted by name, and each name appears once", () => {
   const r = compare({ code: refs("B", "A"), workflows: refs("A"), template: ["A", "B", "C"], secrets: ["A", "B"] });
   expect(r.map((e) => e.name)).toEqual(["A", "B", "C"]);
+});
+
+test("a lower-case name read in code and listed in .env.example is synced, not unused", () => {
+  const code = new Map<string, Ref[]>();
+  for (const ref of findRefs("const key = process.env.api_key;", "a.ts")) code.set(ref.name, [ref]);
+  const r = compare({ code, workflows: refs(), template: parseTemplate("api_key="), secrets: null });
+  expect(r).toEqual([{ name: "api_key", status: "synced", missingFrom: [], refs: [{ name: "api_key", file: "a.ts", line: 1 }] }]);
 });

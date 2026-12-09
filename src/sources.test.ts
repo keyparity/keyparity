@@ -29,6 +29,14 @@ test("parses .env.example keys, ignoring comments, blanks, export and values", (
   expect(parseTemplate(text)).toEqual(["DB_URL", "API_KEY", "QUOTED", "SPACED"]);
 });
 
+test("keeps lower-case and mixed-case .env.example keys as written", () => {
+  expect(parseTemplate(["api_key=", "export db_url=postgres://localhost", "Mixed_Case=1"].join("\n"))).toEqual([
+    "api_key",
+    "db_url",
+    "Mixed_Case",
+  ]);
+});
+
 test("scanWorkflows reads .yml and .yaml under .github/workflows", async () => {
   const root = await mkdtemp(join(tmpdir(), "keyparity-"));
   await mkdir(join(root, ".github/workflows"), { recursive: true });

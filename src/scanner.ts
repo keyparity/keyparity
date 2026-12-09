@@ -5,13 +5,21 @@ import picomatch from "picomatch";
 /** One place in the code that reads an environment variable. */
 export type Ref = { name: string; file: string; line: number };
 
-// Env var names by convention: upper case, digits and underscores, not starting with a digit.
-const NAME = "([A-Z_][A-Z0-9_]*)";
+// Letters, digits and underscores, not starting with a digit. Lower case counts too, the same
+// as parseTemplate in sources.ts, so `process.env.api_key` matches `api_key=` in .env.example.
+const NAME = "([A-Za-z_][A-Za-z0-9_]*)";
 const KEY = `\\[\\s*["'\`]${NAME}["'\`]\\s*\\]`;
 
 const ENV = "(?:process\\.env|Bun\\.env|import\\.meta\\.env)";
-// Both env.NAME and env?.NAME, and env["NAME"] and env?.["NAME"].
-const JS = [new RegExp(`\\b${ENV}\\??\\.${NAME}\\b`, "g"), new RegExp(`\\b${ENV}(?:\\?\\.)?${KEY}`, "g")];
+// Both env.NAME and env?.NAME, and env["NAME"] and env?.["NAME"]. A call such as
+// process.env.hasOwnProperty("X") is a method on the object, not a variable, so it doesn't count.
+const JS = [
+  new RegExp(`\\b${ENV}\\??\\.${NAME}\\b(?!\\s*\\()`, "g"),
+  new RegExp(`\\b${ENV}(?:\\?\\.)?${KEY}`, "g"),
+];
+
+/** npm sets npm_config_*, npm_package_* and friends itself when it runs a script, so they are never app config. */
+const isNpmOwn = (name: string) => name.startsWith("npm_");
 
 // `const { PORT, HOST: host = "x", ...rest } = process.env`. The braces hold no other braces,
 // and the env object must end there, so `= process.env.nested` doesn't count.
@@ -81,7 +89,8 @@ export function findRefs(source: string, file: string): Ref[] {
     for (const m of source.matchAll(pattern)) hits.push({ name: m[1]!, index: m.index });
   }
   if (patterns === JS) hits.push(...destructured(source));
-  return withLines(hits.sort((a, b) => a.index - b.index), source, file);
+  const kept = hits.filter((hit) => !isNpmOwn(hit.name));
+  return withLines(kept.sort((a, b) => a.index - b.index), source, file);
 }
 
 /** Every env var reference under root, grouped by name. File paths are relative to root. */
