@@ -3,6 +3,7 @@ import { Command } from "commander";
 import { isColorSupported } from "picocolors";
 import pkg from "../package.json" with { type: "json" };
 import { runAudit } from "./audit.ts";
+import { readAuditConfig } from "./config.ts";
 import { render } from "./reporter.ts";
 import { scanDir, TEST_GLOBS } from "./scanner.ts";
 import { buildTemplate } from "./template.ts";
@@ -30,13 +31,15 @@ program
   .option("--org", "also count the org secrets this repo can use")
   .option("--env <name...>", "also count these deployment environments' secrets")
   .option("--ignore <glob...>", "skip files matching these globs")
+  .option("--ignore-name <name...>", "exclude these exact names from the audit")
   .option("--include-tests", "also scan test files and fixtures (skipped by default)")
   .option("--strict", "exit 1 if anything is missing, to fail CI")
   .option("--json", "print JSON instead of a report")
-  .action(async (opts: { path: string; repo?: string; skipSecrets?: boolean; org?: boolean; env?: string[]; ignore?: string[]; includeTests?: boolean; strict?: boolean; json?: boolean }) => {
+  .action(async (opts: { path: string; repo?: string; skipSecrets?: boolean; org?: boolean; env?: string[]; ignore?: string[]; ignoreName?: string[]; includeTests?: boolean; strict?: boolean; json?: boolean }) => {
     try {
       await validateDirectory(opts.path);
-      const result = await runAudit({ path: opts.path, repo: opts.repo, skipSecrets: opts.skipSecrets, org: opts.org, env: opts.env, ignore: opts.ignore, includeTests: opts.includeTests });
+      const config = await readAuditConfig(opts.path);
+      const result = await runAudit({ path: opts.path, repo: opts.repo ?? config.repo, skipSecrets: opts.skipSecrets, org: opts.org, env: opts.env, ignore: opts.ignore ?? config.ignore, ignoreNames: opts.ignoreName ?? config.ignoreNames, includeTests: opts.includeTests ?? config.includeTests });
       console.log(opts.json ? JSON.stringify(result, null, 2) : render(result, isColorSupported));
       if (opts.strict && result.entries.some((e) => e.status === "ci-missing" || e.status === "local-missing")) {
         process.exitCode = 1;

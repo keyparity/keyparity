@@ -14,7 +14,7 @@ export type AuditResult = { entries: Entry[]; template: string | null; secretsCh
 type Where = { repo?: string; cwd?: string };
 type List = (o: Where & { env?: string }) => Promise<string[]>;
 type ListOrg = (o: Where) => Promise<string[]>;
-type Opts = { path: string; repo?: string; skipSecrets?: boolean; ignore?: string[]; includeTests?: boolean; org?: boolean; env?: string[] };
+type Opts = { path: string; repo?: string; skipSecrets?: boolean; ignore?: string[]; ignoreNames?: string[]; includeTests?: boolean; org?: boolean; env?: string[] };
 
 /** Each place a secret or variable can live, with the names found there. */
 async function gather(list: List, listOrg: ListOrg, opts: Opts): Promise<[string, string[]][]> {
@@ -55,7 +55,7 @@ export async function runAudit(
     readTemplate(opts.path),
   ]);
   if (opts.skipSecrets) {
-    return { entries: compare({ code, workflows, template: template?.names ?? null, secrets: null }), template: template?.file ?? null, secretsChecked: false };
+    return { entries: compare({ code, workflows, template: template?.names ?? null, secrets: null }).filter((entry) => !opts.ignoreNames?.includes(entry.name)), template: template?.file ?? null, secretsChecked: false };
   }
   const secretEntries = check({ code, workflows, template: template?.names ?? null, sources: await gather(listSecrets, listOrgSecrets, opts) });
   // Variables reach a job only through ${{ vars.NAME }}, so code and the template don't come into it.
@@ -73,7 +73,7 @@ export async function runAudit(
       )
     : [];
   return {
-    entries: [...secretEntries, ...varEntries].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)),
+    entries: [...secretEntries, ...varEntries].filter((entry) => !opts.ignoreNames?.includes(entry.name)).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)),
     template: template?.file ?? null,
     secretsChecked: true,
     ...(variablesUnchecked ? { variablesUnchecked } : {}),
