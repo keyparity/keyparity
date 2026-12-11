@@ -3,7 +3,7 @@ import { Command } from "commander";
 import { isColorSupported } from "picocolors";
 import pkg from "../package.json" with { type: "json" };
 import { runAudit } from "./audit.ts";
-import { render } from "./reporter.ts";
+import { render, renderGithub } from "./reporter.ts";
 import { scanDir, TEST_GLOBS } from "./scanner.ts";
 import { buildTemplate } from "./template.ts";
 
@@ -33,11 +33,13 @@ program
   .option("--include-tests", "also scan test files and fixtures (skipped by default)")
   .option("--strict", "exit 1 if anything is missing, to fail CI")
   .option("--json", "print JSON instead of a report")
-  .action(async (opts: { path: string; repo?: string; skipSecrets?: boolean; org?: boolean; env?: string[]; ignore?: string[]; includeTests?: boolean; strict?: boolean; json?: boolean }) => {
+  .option("--format [format]", "output format: text or github")
+  .action(async (opts: { path: string; repo?: string; skipSecrets?: boolean; org?: boolean; env?: string[]; ignore?: string[]; includeTests?: boolean; strict?: boolean; json?: boolean; format?: string | boolean }) => {
     try {
+      if (opts.format !== undefined && (typeof opts.format !== "string" || !["text", "github"].includes(opts.format))) throw new Error("Invalid --format; allowed values: text, github");
       await validateDirectory(opts.path);
       const result = await runAudit({ path: opts.path, repo: opts.repo, skipSecrets: opts.skipSecrets, org: opts.org, env: opts.env, ignore: opts.ignore, includeTests: opts.includeTests });
-      console.log(opts.json ? JSON.stringify(result, null, 2) : render(result, isColorSupported));
+      console.log(opts.json ? JSON.stringify(result, null, 2) : opts.format === "github" ? renderGithub(result, opts.path) : render(result, isColorSupported));
       if (opts.strict && result.entries.some((e) => e.status === "ci-missing" || e.status === "local-missing")) {
         process.exitCode = 1;
       }

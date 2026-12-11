@@ -1,4 +1,6 @@
 import { createColors } from "picocolors";
+import { spawnSync } from "node:child_process";
+import { relative, resolve, sep } from "node:path";
 import type { AuditResult } from "./audit.ts";
 import type { Status } from "./validator.ts";
 
@@ -13,6 +15,31 @@ const GROUPS: { status: Status; title: string; color: "red" | "yellow" | "dim" |
 // A file name can hold any byte but / and NUL. Printed raw, one with ESC or a newline could
 // rewrite the terminal or start a fake "::error::" line in a CI log.
 const safe = (s: string) => s.replace(/[\x00-\x1f\x7f-\x9f]/g, "?");
+
+const escapeMessage = (value: string) => value.replace(/%/g, "%25").replace(/\r/g, "%0D").replace(/\n/g, "%0A");
+const escapeProperty = (value: string) => escapeMessage(value).replace(/:/g, "%3A").replace(/,/g, "%2C");
+
+/** GitHub workflow commands for actionable findings, one annotation per reference. */
+export function renderGithub(result: AuditResult, path: string): string {
+  const git = spawnSync("git", ["-C", path, "rev-parse", "--show-toplevel"], { encoding: "utf8" });
+  const root = git.status === 0 ? git.stdout.trim() : process.env.GITHUB_WORKSPACE ?? process.cwd();
+  const where = { template: result.template ?? ".env.example", secrets: "GitHub secrets", variables: "GitHub variables" } as const;
+  const lines: string[] = [];
+  for (const entry of result.entries) {
+    if (entry.status === "synced") continue;
+    if (entry.status === "unused") {
+      lines.push(`::notice::${escapeMessage(`${entry.name} is unused`)}`);
+      continue;
+    }
+    const level = entry.status === "ci-missing" ? "error" : "warning";
+    const message = escapeMessage(`${entry.name} is missing from ${entry.missingFrom.map((source) => where[source]).join(" and ")}`);
+    for (const ref of entry.refs) {
+      const file = relative(root, resolve(path, ref.file)).split(sep).join("/");
+      lines.push(`::${level} file=${escapeProperty(file)},line=${ref.line}::${message}`);
+    }
+  }
+  return lines.join("\n");
+}
 
 /** The audit as a readable report. Names only: there are no values to print. */
 export function render(result: AuditResult, color: boolean): string {

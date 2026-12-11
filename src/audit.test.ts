@@ -3,13 +3,46 @@ import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runAudit } from "./audit.ts";
-import { render } from "./reporter.ts";
+import { render, renderGithub } from "./reporter.ts";
 
 const app = join(import.meta.dir, "../test/fixtures/app");
 // Every GitHub lookup, answered locally, so no test reaches the network.
 const offline = { listSecrets: async () => [], listOrgSecrets: async () => [], listVariables: async () => [], listOrgVariables: async () => [] };
 const cli = (...args: string[]) =>
   Bun.spawn(["bun", join(import.meta.dir, "cli.ts"), ...args], { stdout: "pipe", stderr: "pipe", env: { ...process.env, NO_COLOR: "1" } });
+
+test("GitHub annotations map statuses and escape paths and messages", () => {
+  const result = {
+    template: ".env.example", secretsChecked: true,
+    entries: [
+      { name: "API%KEY", status: "ci-missing" as const, missingFrom: ["secrets" as const], refs: [{ name: "API%KEY", file: "src/a,b:c%.ts", line: 2 }, { name: "API%KEY", file: "src/b.ts", line: 3 }] },
+      { name: "LOCAL", status: "local-missing" as const, missingFrom: ["template" as const], refs: [{ name: "LOCAL", file: "src/a.ts", line: 4 }] },
+      { name: "STALE", status: "unused" as const, missingFrom: [], refs: [] },
+      { name: "OK", status: "synced" as const, missingFrom: [], refs: [] },
+    ],
+  };
+  const output = renderGithub(result, app);
+  expect(output).toContain("::error file=test/fixtures/app/src/a%2Cb%3Ac%25.ts,line=2::API%25KEY is missing from GitHub secrets");
+  expect(output).toContain("::error file=test/fixtures/app/src/b.ts,line=3::");
+  expect(output).toContain("::warning file=test/fixtures/app/src/a.ts,line=4::LOCAL is missing from .env.example");
+  expect(output).toContain("::notice::STALE is unused");
+  expect(output).not.toContain("OK");
+});
+
+test("CLI supports GitHub annotations, JSON precedence, and rejects invalid formats", async () => {
+  const github = cli("audit", "--path", app, "--skip-secrets", "--format", "github");
+  expect(await new Response(github.stdout).text()).toContain("::warning file=test/fixtures/app/src/index.ts,line=2::");
+  expect(await github.exited).toBe(0);
+  const json = cli("audit", "--path", app, "--skip-secrets", "--format", "github", "--json");
+  expect(JSON.parse(await new Response(json.stdout).text()).entries).toBeArray();
+  expect(await json.exited).toBe(0);
+  const invalid = cli("audit", "--path", app, "--skip-secrets", "--format", "invalid");
+  expect(await new Response(invalid.stderr).text()).toContain("allowed values: text, github");
+  expect(await invalid.exited).toBe(2);
+  const missing = cli("audit", "--path", app, "--skip-secrets", "--format");
+  expect(await new Response(missing.stderr).text()).toContain("allowed values: text, github");
+  expect(await missing.exited).toBe(2);
+});
 
 test("runAudit combines code, workflows, the template and secrets", async () => {
   const result = await runAudit({ path: app }, { ...offline, listSecrets: async () => ["DB_URL", "STALE"] });
