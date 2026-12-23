@@ -25,6 +25,14 @@ test("runAudit combines code, workflows, the template and secrets", async () => 
   expect(result.secretsChecked).toBe(true);
 });
 
+test("case-insensitive workflow secret references match one GitHub secret", async () => {
+  const root = await mkdtemp(join(tmpdir(), "keyparity-secret-case-"));
+  await mkdir(join(root, ".github/workflows"), { recursive: true });
+  await writeFile(join(root, ".github/workflows/ci.yml"), "env:\n  K: ${{ secrets.deploy_key }}\n  T: ${{ secrets.github_token }}");
+  const result = await runAudit({ path: root }, { ...offline, listSecrets: async () => ["DEPLOY_KEY"] });
+  expect(result.entries.map(({ name, status }) => [name, status])).toEqual([["DEPLOY_KEY", "synced"]]);
+});
+
 test("render groups by status, worst first, with a reference and counts", async () => {
   const result = await runAudit({ path: app }, { ...offline, listSecrets: async () => ["DB_URL"] });
   const out = render(result, false);
